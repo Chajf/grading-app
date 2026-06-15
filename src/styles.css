@@ -41,6 +41,11 @@ button:disabled {
   opacity: 0.45;
 }
 
+button.active {
+  background: #173f45;
+  border-color: #173f45;
+}
+
 .app-shell {
   display: grid;
   grid-template-columns: 340px minmax(0, 1fr);
@@ -109,8 +114,50 @@ button:disabled {
 .filters {
   border-bottom: 1px solid #d9e2e5;
   border-top: 1px solid #d9e2e5;
+  display: grid;
+  gap: 14px;
   margin: 16px -18px 0;
-  padding: 16px 18px 8px;
+  padding: 16px 18px;
+}
+
+.filter-group {
+  display: grid;
+  gap: 7px;
+}
+
+.filter-group > span {
+  color: #4d6269;
+  font-size: 0.84rem;
+  font-weight: 700;
+}
+
+.filter-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.filter-options.scroll {
+  align-content: start;
+  max-height: 180px;
+  overflow: auto;
+  padding-right: 4px;
+}
+
+.filter-option {
+  background: #ffffff;
+  border-color: #c9d6da;
+  color: #172026;
+  justify-content: flex-start;
+  min-height: 32px;
+  padding: 6px 9px;
+  text-align: left;
+}
+
+.filter-option.active {
+  background: #245b63;
+  border-color: #245b63;
+  color: #ffffff;
 }
 
 .submission-list {

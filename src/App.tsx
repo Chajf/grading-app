@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useState } from "react";
 import DOMPurify from "dompurify";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
@@ -19,11 +19,20 @@ import type { ExportFormat, NotebookCellOutput, NotebookDocument, QueueFilters, 
 
 const DEFAULT_PENALTY_PER_WEEK = 1;
 const TAURI_DEV_HINT = "Tryb przeglądarkowy pokazuje tylko frontend. Aby skanować lokalne foldery i korzystać z SQLite, uruchom `npm run tauri:dev`.";
+const STATUS_FILTERS: Array<{ value: QueueFilters["status"]; label: string }> = [
+  { value: "all", label: "Wszystkie" },
+  { value: "ungraded", label: "Nieocenione" },
+  { value: "in_progress", label: "W trakcie" },
+  { value: "graded", label: "Ocenione" },
+  { value: "missing_file", label: "Brak pliku" },
+  { value: "late", label: "Spóźnione" },
+];
 
 function App() {
   const tauriRuntime = isTauriRuntime();
   const [rootPath, setRootPath] = useState("");
   const [filters, setFilters] = useState<QueueFilters>({ mode: "by_lab", status: "all" });
+  const [allSubmissions, setAllSubmissions] = useState<Submission[]>([]);
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [selectedIndex, setSelectedIndex] = useState(0);
   const [notebook, setNotebook] = useState<NotebookDocument | null>(null);
@@ -32,13 +41,13 @@ function App() {
   const [loading, setLoading] = useState(false);
 
   const selectedSubmission = submissions[selectedIndex] ?? null;
-  const labs = useMemo(() => Array.from(new Set(submissions.map((item) => item.assignmentLab))).sort(), [submissions]);
+  const labs = useMemo(() => Array.from(new Set(allSubmissions.map((item) => item.assignmentLab))).sort(), [allSubmissions]);
   const students = useMemo(
     () =>
-      Array.from(new Map(submissions.map((item) => [item.studentId, item.studentName])).entries()).sort((a, b) =>
+      Array.from(new Map(allSubmissions.map((item) => [item.studentId, item.studentName])).entries()).sort((a, b) =>
         a[1].localeCompare(b[1], "pl"),
       ),
-    [submissions],
+    [allSubmissions],
   );
   const analytics = useMemo(() => summarizeReports(reports), [reports]);
 
@@ -92,6 +101,7 @@ function App() {
     setLoading(true);
     try {
       const scanned = await scanSubmissions(path);
+      setAllSubmissions(scanned);
       setSubmissions(scanned);
       setSelectedIndex(0);
       setMessage(`Zindeksowano ${scanned.length} zgłoszeń.`);
@@ -123,6 +133,15 @@ function App() {
   function updateFilters(next: QueueFilters) {
     setFilters(next);
     refreshQueue(next);
+  }
+
+  function updateQueueMode(mode: QueueFilters["mode"]) {
+    updateFilters({
+      ...filters,
+      mode,
+      lab: mode === "by_lab" ? filters.lab : undefined,
+      studentId: mode === "by_student" ? filters.studentId : undefined,
+    });
   }
 
   async function handleExport(format: ExportFormat) {
@@ -168,55 +187,48 @@ function App() {
         </label>
 
         <section className="filters">
-          <label className="field">
-            <span>Kolejka</span>
-            <select value={filters.mode} onChange={(event) => updateFilters({ ...filters, mode: event.target.value as QueueFilters["mode"] })}>
-              <option value="by_lab">Po laboratorium</option>
-              <option value="by_student">Po studencie</option>
-            </select>
-          </label>
+          <FilterGroup label="Kolejka">
+            <FilterButton active={filters.mode === "by_lab"} onClick={() => updateQueueMode("by_lab")}>
+              Po laboratorium
+            </FilterButton>
+            <FilterButton active={filters.mode === "by_student"} onClick={() => updateQueueMode("by_student")}>
+              Po studencie
+            </FilterButton>
+          </FilterGroup>
           {filters.mode === "by_lab" ? (
-            <label className="field">
-              <span>Laboratorium</span>
-              <select value={filters.lab ?? ""} onChange={(event) => updateFilters({ ...filters, lab: event.target.value || undefined })}>
-                <option value="">Wszystkie</option>
-                {labs.map((lab) => (
-                  <option key={lab} value={lab}>
-                    {lab}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <FilterGroup label="Laboratorium">
+              <FilterButton active={!filters.lab} onClick={() => updateFilters({ ...filters, lab: undefined })}>
+                Wszystkie
+              </FilterButton>
+              {labs.map((lab) => (
+                <FilterButton key={lab} active={filters.lab === lab} onClick={() => updateFilters({ ...filters, lab })}>
+                  {lab}
+                </FilterButton>
+              ))}
+            </FilterGroup>
           ) : (
-            <label className="field">
-              <span>Student</span>
-              <select
-                value={filters.studentId ?? ""}
-                onChange={(event) => updateFilters({ ...filters, studentId: event.target.value ? Number(event.target.value) : undefined })}
-              >
-                <option value="">Wszyscy</option>
-                {students.map(([id, name]) => (
-                  <option key={id} value={id}>
-                    {name}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <FilterGroup label="Student" scroll>
+              <FilterButton active={!filters.studentId} onClick={() => updateFilters({ ...filters, studentId: undefined })}>
+                Wszyscy
+              </FilterButton>
+              {students.map(([id, name]) => (
+                <FilterButton key={id} active={filters.studentId === id} onClick={() => updateFilters({ ...filters, studentId: id })}>
+                  {name}
+                </FilterButton>
+              ))}
+            </FilterGroup>
           )}
-          <label className="field">
-            <span>Status</span>
-            <select
-              value={filters.status ?? "all"}
-              onChange={(event) => updateFilters({ ...filters, status: event.target.value as QueueFilters["status"] })}
-            >
-              <option value="all">Wszystkie</option>
-              <option value="ungraded">Nieocenione</option>
-              <option value="in_progress">W trakcie</option>
-              <option value="graded">Ocenione</option>
-              <option value="missing_file">Brak pliku</option>
-              <option value="late">Spóźnione</option>
-            </select>
-          </label>
+          <FilterGroup label="Status">
+            {STATUS_FILTERS.map((status) => (
+              <FilterButton
+                key={status.value}
+                active={(filters.status ?? "all") === status.value}
+                onClick={() => updateFilters({ ...filters, status: status.value })}
+              >
+                {status.label}
+              </FilterButton>
+            ))}
+          </FilterGroup>
         </section>
 
         <nav className="submission-list" aria-label="Zgłoszenia">
@@ -280,6 +292,23 @@ function App() {
         </div>
       </section>
     </main>
+  );
+}
+
+function FilterGroup({ children, label, scroll = false }: { children: ReactNode; label: string; scroll?: boolean }) {
+  return (
+    <div className="filter-group">
+      <span>{label}</span>
+      <div className={scroll ? "filter-options scroll" : "filter-options"}>{children}</div>
+    </div>
+  );
+}
+
+function FilterButton({ active, children, onClick }: { active: boolean; children: ReactNode; onClick: () => void }) {
+  return (
+    <button type="button" className={active ? "filter-option active" : "filter-option"} onClick={onClick}>
+      {children}
+    </button>
   );
 }
 
