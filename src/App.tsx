@@ -1,0 +1,489 @@
+import { useEffect, useMemo, useState } from "react";
+import DOMPurify from "dompurify";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import { BarChart3, ChevronLeft, ChevronRight, Database, Download, FolderOpen, RefreshCw, Save } from "lucide-react";
+import {
+  exportReport,
+  getNotebook,
+  getQueue,
+  getReports,
+  saveGrade,
+  scanSubmissions,
+  selectRootFolder,
+} from "./api";
+import { buildGrade, makeSubmissionTitle, statusLabel, summarizeReports } from "./lib/grading";
+import { isImageMime, mimeText, sourceToString } from "./lib/notebook";
+import type { ExportFormat, NotebookCellOutput, NotebookDocument, QueueFilters, ReportRow, Submission } from "./types";
+
+const DEFAULT_PENALTY_PER_WEEK = 1;
+
+function App() {
+  const [rootPath, setRootPath] = useState("");
+  const [filters, setFilters] = useState<QueueFilters>({ mode: "by_lab", status: "all" });
+  const [submissions, setSubmissions] = useState<Submission[]>([]);
+  const [selectedIndex, setSelectedIndex] = useState(0);
+  const [notebook, setNotebook] = useState<NotebookDocument | null>(null);
+  const [reports, setReports] = useState<ReportRow[]>([]);
+  const [message, setMessage] = useState("");
+  const [loading, setLoading] = useState(false);
+
+  const selectedSubmission = submissions[selectedIndex] ?? null;
+  const labs = useMemo(() => Array.from(new Set(submissions.map((item) => item.assignmentLab))).sort(), [submissions]);
+  const students = useMemo(
+    () =>
+      Array.from(new Map(submissions.map((item) => [item.studentId, item.studentName])).entries()).sort((a, b) =>
+        a[1].localeCompare(b[1], "pl"),
+      ),
+    [submissions],
+  );
+  const analytics = useMemo(() => summarizeReports(reports), [reports]);
+
+  async function refreshQueue(nextFilters = filters) {
+    setLoading(true);
+    try {
+      const queue = await getQueue(nextFilters);
+      setSubmissions(queue);
+      setSelectedIndex(0);
+      setMessage(`Załadowano ${queue.length} zgłoszeń.`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : String(error));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function refreshReports() {
+    try {
+      setReports(await getReports("all"));
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  async function chooseFolder() {
+    const selected = await selectRootFolder();
+    if (!selected) return;
+    setRootPath(selected);
+    await runScan(selected);
+  }
+
+  async function runScan(path = rootPath) {
+    if (!path) {
+      setMessage("Wybierz folder z pracami.");
+      return;
+    }
+    setLoading(true);
+    try {
+      const scanned = await scanSubmissions(path);
+      setSubmissions(scanned);
+      setSelectedIndex(0);
+      setMessage(`Zindeksowano ${scanned.length} zgłoszeń.`);
+      await refreshReports();
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : String(error));
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    if (!selectedSubmission?.notebookPath) {
+      setNotebook(null);
+      return;
+    }
+    getNotebook(selectedSubmission.notebookPath)
+      .then(setNotebook)
+      .catch((error) => {
+        setNotebook(null);
+        setMessage(error instanceof Error ? error.message : String(error));
+      });
+  }, [selectedSubmission?.notebookPath]);
+
+  useEffect(() => {
+    refreshReports();
+  }, []);
+
+  function updateFilters(next: QueueFilters) {
+    setFilters(next);
+    refreshQueue(next);
+  }
+
+  async function handleExport(format: ExportFormat) {
+    try {
+      const path = await exportReport("all", format);
+      setMessage(`Wyeksportowano raport: ${path}`);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : String(error));
+    }
+  }
+
+  return (
+    <main className="app-shell">
+      <aside className="sidebar">
+        <header className="brand">
+          <Database size={22} />
+          <div>
+            <h1>Grading App</h1>
+            <p>Notebooki Jupyter i oceny lokalne</p>
+          </div>
+        </header>
+
+        <section className="toolbar">
+          <button type="button" onClick={chooseFolder}>
+            <FolderOpen size={18} />
+            Folder prac
+          </button>
+          <button type="button" onClick={() => runScan()} disabled={!rootPath || loading}>
+            <RefreshCw size={18} />
+            Skanuj
+          </button>
+        </section>
+
+        <label className="field">
+          <span>Folder</span>
+          <input value={rootPath} onChange={(event) => setRootPath(event.target.value)} placeholder="/sciezka/do/prace" />
+        </label>
+
+        <section className="filters">
+          <label className="field">
+            <span>Kolejka</span>
+            <select value={filters.mode} onChange={(event) => updateFilters({ ...filters, mode: event.target.value as QueueFilters["mode"] })}>
+              <option value="by_lab">Po laboratorium</option>
+              <option value="by_student">Po studencie</option>
+            </select>
+          </label>
+          {filters.mode === "by_lab" ? (
+            <label className="field">
+              <span>Laboratorium</span>
+              <select value={filters.lab ?? ""} onChange={(event) => updateFilters({ ...filters, lab: event.target.value || undefined })}>
+                <option value="">Wszystkie</option>
+                {labs.map((lab) => (
+                  <option key={lab} value={lab}>
+                    {lab}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <label className="field">
+              <span>Student</span>
+              <select
+                value={filters.studentId ?? ""}
+                onChange={(event) => updateFilters({ ...filters, studentId: event.target.value ? Number(event.target.value) : undefined })}
+              >
+                <option value="">Wszyscy</option>
+                {students.map(([id, name]) => (
+                  <option key={id} value={id}>
+                    {name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+          <label className="field">
+            <span>Status</span>
+            <select
+              value={filters.status ?? "all"}
+              onChange={(event) => updateFilters({ ...filters, status: event.target.value as QueueFilters["status"] })}
+            >
+              <option value="all">Wszystkie</option>
+              <option value="ungraded">Nieocenione</option>
+              <option value="in_progress">W trakcie</option>
+              <option value="graded">Ocenione</option>
+              <option value="missing_file">Brak pliku</option>
+              <option value="late">Spóźnione</option>
+            </select>
+          </label>
+        </section>
+
+        <nav className="submission-list" aria-label="Zgłoszenia">
+          {submissions.map((submission, index) => (
+            <button
+              type="button"
+              className={index === selectedIndex ? "submission-item active" : "submission-item"}
+              key={submission.id}
+              onClick={() => setSelectedIndex(index)}
+            >
+              <strong>{submission.studentName}</strong>
+              <span>
+                {submission.groupName} / {submission.assignmentLab}
+              </span>
+              <em>{statusLabel(submission.status)}</em>
+            </button>
+          ))}
+        </nav>
+      </aside>
+
+      <section className="workspace">
+        <header className="workspace-header">
+          <div>
+            <h2>{selectedSubmission ? makeSubmissionTitle(selectedSubmission) : "Brak wybranego zgłoszenia"}</h2>
+            <p>{selectedSubmission?.notebookPath ?? "Wybierz folder i zeskanuj prace."}</p>
+          </div>
+          <div className="nav-buttons">
+            <button type="button" onClick={() => setSelectedIndex(Math.max(0, selectedIndex - 1))} disabled={selectedIndex === 0}>
+              <ChevronLeft size={18} />
+            </button>
+            <span>
+              {submissions.length === 0 ? 0 : selectedIndex + 1} / {submissions.length}
+            </span>
+            <button
+              type="button"
+              onClick={() => setSelectedIndex(Math.min(submissions.length - 1, selectedIndex + 1))}
+              disabled={selectedIndex >= submissions.length - 1}
+            >
+              <ChevronRight size={18} />
+            </button>
+          </div>
+        </header>
+
+        {message ? <div className="message">{message}</div> : null}
+
+        <div className="content-grid">
+          <section className="notebook-panel">{notebook ? <NotebookView notebook={notebook} /> : <EmptyNotebook submission={selectedSubmission} />}</section>
+          <aside className="grading-panel">
+            {selectedSubmission ? (
+              <GradePanel
+                submission={selectedSubmission}
+                onSaved={async () => {
+                  await refreshQueue(filters);
+                  await refreshReports();
+                }}
+              />
+            ) : null}
+            <ReportsPanel reports={reports} analytics={analytics} onExport={handleExport} />
+          </aside>
+        </div>
+      </section>
+    </main>
+  );
+}
+
+function EmptyNotebook({ submission }: { submission: Submission | null }) {
+  return (
+    <div className="empty-state">
+      <h3>{submission?.status === "missing_file" ? "Brak pliku notebooka" : "Brak podglądu"}</h3>
+      <p>{submission ? "Dla tego zgłoszenia nie znaleziono pliku .ipynb." : "Po skanowaniu wybierz zgłoszenie z kolejki."}</p>
+    </div>
+  );
+}
+
+function NotebookView({ notebook }: { notebook: NotebookDocument }) {
+  return (
+    <article className="notebook">
+      {notebook.cells.map((cell, index) => {
+        if (cell.cell_type === "markdown") {
+          return (
+            <section className="cell markdown-cell" key={index}>
+              <ReactMarkdown remarkPlugins={[remarkGfm]}>
+                {sourceToString(cell.source)}
+              </ReactMarkdown>
+            </section>
+          );
+        }
+        if (cell.cell_type === "code") {
+          return (
+            <section className="cell code-cell" key={index}>
+              <div className="code-head">In [{cell.execution_count ?? " "}]:</div>
+              <pre>
+                <code>{highlightCode(sourceToString(cell.source))}</code>
+              </pre>
+              {cell.outputs?.map((output, outputIndex) => <OutputView output={output} key={outputIndex} />)}
+            </section>
+          );
+        }
+        return (
+          <section className="cell raw-cell" key={index}>
+            <pre>{sourceToString(cell.source)}</pre>
+          </section>
+        );
+      })}
+    </article>
+  );
+}
+
+function highlightCode(source: string) {
+  const keywords = new Set([
+    "and",
+    "as",
+    "class",
+    "def",
+    "elif",
+    "else",
+    "False",
+    "for",
+    "from",
+    "if",
+    "import",
+    "in",
+    "is",
+    "lambda",
+    "None",
+    "not",
+    "or",
+    "pass",
+    "return",
+    "True",
+    "while",
+    "with",
+  ]);
+  const pattern = /(#.*$|"(?:\\.|[^"])*"|'(?:\\.|[^'])*'|\b\d+(?:\.\d+)?\b|\b[A-Za-z_][A-Za-z0-9_]*\b)/gm;
+  const nodes = [];
+  let lastIndex = 0;
+  let match: RegExpExecArray | null;
+
+  while ((match = pattern.exec(source)) !== null) {
+    if (match.index > lastIndex) nodes.push(source.slice(lastIndex, match.index));
+    const token = match[0];
+    let className = "";
+    if (token.startsWith("#")) className = "token-comment";
+    else if (token.startsWith("\"") || token.startsWith("'")) className = "token-string";
+    else if (/^\d/.test(token)) className = "token-number";
+    else if (keywords.has(token)) className = "token-keyword";
+    nodes.push(
+      className ? (
+        <span className={className} key={`${match.index}-${token}`}>
+          {token}
+        </span>
+      ) : (
+        token
+      ),
+    );
+    lastIndex = match.index + token.length;
+  }
+  if (lastIndex < source.length) nodes.push(source.slice(lastIndex));
+  return nodes;
+}
+
+function OutputView({ output }: { output: NotebookCellOutput }) {
+  if (output.output_type === "error") {
+    return (
+      <pre className="output error-output">
+        {[output.ename, output.evalue, ...(output.traceback ?? [])].filter(Boolean).join("\n")}
+      </pre>
+    );
+  }
+  if (output.data) {
+    const html = mimeText(output.data["text/html"]);
+    if (html) {
+      return <div className="output html-output" dangerouslySetInnerHTML={{ __html: DOMPurify.sanitize(html) }} />;
+    }
+    const imageMime = Object.keys(output.data).find(isImageMime);
+    if (imageMime) {
+      return <img className="output-image" alt="Wynik komórki" src={`data:${imageMime};base64,${mimeText(output.data[imageMime])}`} />;
+    }
+    const plain = mimeText(output.data["text/plain"]);
+    if (plain) return <pre className="output">{plain}</pre>;
+  }
+  const text = mimeText(output.text);
+  return text ? <pre className="output">{text}</pre> : null;
+}
+
+function GradePanel({ submission, onSaved }: { submission: Submission; onSaved: () => Promise<void> }) {
+  const grade = submission.grade;
+  const [rawScore, setRawScore] = useState(grade?.rawScore ?? 0);
+  const [lateWeeks, setLateWeeks] = useState(grade?.lateWeeks ?? 0);
+  const [penaltyPerWeek, setPenaltyPerWeek] = useState(grade?.penaltyPerWeek ?? DEFAULT_PENALTY_PER_WEEK);
+  const [comment, setComment] = useState(grade?.comment ?? "");
+  const calculated = buildGrade({ submissionId: submission.id, rawScore, lateWeeks, penaltyPerWeek, comment });
+
+  useEffect(() => {
+    setRawScore(grade?.rawScore ?? 0);
+    setLateWeeks(grade?.lateWeeks ?? 0);
+    setPenaltyPerWeek(grade?.penaltyPerWeek ?? DEFAULT_PENALTY_PER_WEEK);
+    setComment(grade?.comment ?? "");
+  }, [grade, submission.id]);
+
+  async function submit() {
+    await saveGrade({ submissionId: submission.id, rawScore, lateWeeks, penaltyPerWeek, comment });
+    await onSaved();
+  }
+
+  return (
+    <section className="panel">
+      <h3>Ocena</h3>
+      <label className="field">
+        <span>Punkty surowe 0-10</span>
+        <input type="number" min={0} max={10} step={0.5} value={rawScore} onChange={(event) => setRawScore(Number(event.target.value))} />
+      </label>
+      <label className="field">
+        <span>Spóźnienie w tygodniach</span>
+        <input type="number" min={0} step={1} value={lateWeeks} onChange={(event) => setLateWeeks(Number(event.target.value))} />
+      </label>
+      <label className="field">
+        <span>Kara za tydzień</span>
+        <input type="number" min={0} step={0.5} value={penaltyPerWeek} onChange={(event) => setPenaltyPerWeek(Number(event.target.value))} />
+      </label>
+      <div className="score-summary">
+        <span>Kara: {calculated.penalty.toFixed(2)}</span>
+        <strong>Finalnie: {calculated.finalScore.toFixed(2)}</strong>
+      </div>
+      <label className="field">
+        <span>Komentarz</span>
+        <textarea value={comment} onChange={(event) => setComment(event.target.value)} rows={5} />
+      </label>
+      <button type="button" onClick={submit} disabled={submission.status === "missing_file"}>
+        <Save size={18} />
+        Zapisz ocenę
+      </button>
+    </section>
+  );
+}
+
+function ReportsPanel({
+  reports,
+  analytics,
+  onExport,
+}: {
+  reports: ReportRow[];
+  analytics: ReturnType<typeof summarizeReports>;
+  onExport: (format: ExportFormat) => Promise<void>;
+}) {
+  return (
+    <section className="panel">
+      <h3>
+        <BarChart3 size={18} />
+        Analityka
+      </h3>
+      <dl className="metrics">
+        <div>
+          <dt>Wszystkie</dt>
+          <dd>{analytics.total}</dd>
+        </div>
+        <div>
+          <dt>Ocenione</dt>
+          <dd>{analytics.graded}</dd>
+        </div>
+        <div>
+          <dt>Braki</dt>
+          <dd>{analytics.missing}</dd>
+        </div>
+        <div>
+          <dt>Średnia</dt>
+          <dd>{analytics.averageFinalScore?.toFixed(2) ?? "-"}</dd>
+        </div>
+      </dl>
+      <div className="export-actions">
+        <button type="button" onClick={() => onExport("csv")}>
+          <Download size={18} />
+          CSV
+        </button>
+        <button type="button" onClick={() => onExport("json")}>
+          <Download size={18} />
+          JSON
+        </button>
+      </div>
+      <div className="mini-table">
+        {reports.slice(0, 8).map((row, index) => (
+          <div key={`${row.studentName}-${row.assignmentLab}-${index}`}>
+            <span>{row.studentName}</span>
+            <strong>{row.finalScore?.toFixed(2) ?? "-"}</strong>
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+export default App;
