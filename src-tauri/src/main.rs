@@ -7,7 +7,7 @@ use std::{
     fs,
     path::{Path, PathBuf},
 };
-use tauri::{api::dialog::blocking::FileDialogBuilder, AppHandle};
+use tauri::AppHandle;
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -71,11 +71,6 @@ struct ReportRow {
     comment: String,
     graded_at: Option<String>,
     status: String,
-}
-
-#[tauri::command]
-fn select_root_folder() -> Option<String> {
-    FileDialogBuilder::new().pick_folder().map(|path| path.to_string_lossy().to_string())
 }
 
 #[tauri::command]
@@ -185,15 +180,11 @@ fn get_reports(app: AppHandle, scope: String, id: Option<i64>) -> Result<Vec<Rep
 }
 
 #[tauri::command]
-fn export_report(app: AppHandle, scope: String, format: String, id: Option<i64>) -> Result<String, String> {
+fn export_report(app: AppHandle, scope: String, format: String, id: Option<i64>, target_path: String) -> Result<String, String> {
     let conn = connection(&app)?;
     migrate(&conn)?;
     let rows = query_reports(&conn, &scope, id)?;
-    let extension = if format == "json" { "json" } else { "csv" };
-    let target = FileDialogBuilder::new()
-        .set_file_name(&format!("grading-report.{extension}"))
-        .save_file()
-        .ok_or_else(|| "Anulowano eksport.".to_string())?;
+    let target = PathBuf::from(target_path);
 
     if format == "json" {
         let body = serde_json::to_string_pretty(&rows).map_err(|error| error.to_string())?;
@@ -519,7 +510,6 @@ fn query_reports(conn: &Connection, scope: &str, id: Option<i64>) -> Result<Vec<
 fn main() {
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![
-            select_root_folder,
             scan_submissions,
             get_queue,
             get_notebook,

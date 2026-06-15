@@ -1,3 +1,4 @@
+import { open, save } from "@tauri-apps/api/dialog";
 import { invoke } from "@tauri-apps/api/tauri";
 import type { ExportFormat, NotebookDocument, QueueFilters, ReportRow, ReportScope, Submission } from "./types";
 
@@ -18,7 +19,15 @@ async function invokeTauri<T>(command: string, args?: Record<string, unknown>): 
 }
 
 export async function selectRootFolder(): Promise<string | null> {
-  return invokeTauri("select_root_folder");
+  if (!isTauriRuntime()) {
+    throw new Error(TAURI_REQUIRED_MESSAGE);
+  }
+  const selected = await open({
+    directory: true,
+    multiple: false,
+    title: "Wybierz folder z pracami",
+  });
+  return typeof selected === "string" ? selected : null;
 }
 
 export async function scanSubmissions(rootPath: string): Promise<Submission[]> {
@@ -48,5 +57,21 @@ export async function getReports(scope: ReportScope, id?: number): Promise<Repor
 }
 
 export async function exportReport(scope: ReportScope, format: ExportFormat, id?: number): Promise<string> {
-  return invokeTauri("export_report", { scope, format, id: id ?? null });
+  if (!isTauriRuntime()) {
+    throw new Error(TAURI_REQUIRED_MESSAGE);
+  }
+  const targetPath = await save({
+    defaultPath: `grading-report.${format}`,
+    filters: [
+      {
+        name: format.toUpperCase(),
+        extensions: [format],
+      },
+    ],
+    title: "Zapisz raport ocen",
+  });
+  if (!targetPath) {
+    throw new Error("Anulowano eksport.");
+  }
+  return invokeTauri("export_report", { scope, format, id: id ?? null, targetPath });
 }
