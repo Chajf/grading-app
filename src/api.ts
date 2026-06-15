@@ -1,20 +1,36 @@
 import { invoke } from "@tauri-apps/api/tauri";
 import type { ExportFormat, NotebookDocument, QueueFilters, ReportRow, ReportScope, Submission } from "./types";
 
+type TauriWindow = Window & { __TAURI_IPC__?: unknown };
+
+const TAURI_REQUIRED_MESSAGE =
+  "Skanowanie folderów, SQLite i eksport działają tylko w aplikacji Tauri. Uruchom `npm run tauri:dev`, a nie samo `npm run dev`.";
+
+export function isTauriRuntime(): boolean {
+  return typeof window !== "undefined" && typeof (window as TauriWindow).__TAURI_IPC__ === "function";
+}
+
+async function invokeTauri<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  if (!isTauriRuntime()) {
+    throw new Error(TAURI_REQUIRED_MESSAGE);
+  }
+  return invoke<T>(command, args);
+}
+
 export async function selectRootFolder(): Promise<string | null> {
-  return invoke("select_root_folder");
+  return invokeTauri("select_root_folder");
 }
 
 export async function scanSubmissions(rootPath: string): Promise<Submission[]> {
-  return invoke("scan_submissions", { rootPath });
+  return invokeTauri("scan_submissions", { rootPath });
 }
 
 export async function getQueue(filters: QueueFilters): Promise<Submission[]> {
-  return invoke("get_queue", { filters });
+  return invokeTauri("get_queue", { filters });
 }
 
 export async function getNotebook(path: string): Promise<NotebookDocument> {
-  return invoke("get_notebook", { path });
+  return invokeTauri("get_notebook", { path });
 }
 
 export async function saveGrade(payload: {
@@ -24,13 +40,13 @@ export async function saveGrade(payload: {
   penaltyPerWeek: number;
   comment: string;
 }): Promise<Submission> {
-  return invoke("save_grade", { payload });
+  return invokeTauri("save_grade", { payload });
 }
 
 export async function getReports(scope: ReportScope, id?: number): Promise<ReportRow[]> {
-  return invoke("get_reports", { scope, id: id ?? null });
+  return invokeTauri("get_reports", { scope, id: id ?? null });
 }
 
 export async function exportReport(scope: ReportScope, format: ExportFormat, id?: number): Promise<string> {
-  return invoke("export_report", { scope, format, id: id ?? null });
+  return invokeTauri("export_report", { scope, format, id: id ?? null });
 }

@@ -8,6 +8,7 @@ import {
   getNotebook,
   getQueue,
   getReports,
+  isTauriRuntime,
   saveGrade,
   scanSubmissions,
   selectRootFolder,
@@ -17,8 +18,10 @@ import { isImageMime, mimeText, sourceToString } from "./lib/notebook";
 import type { ExportFormat, NotebookCellOutput, NotebookDocument, QueueFilters, ReportRow, Submission } from "./types";
 
 const DEFAULT_PENALTY_PER_WEEK = 1;
+const TAURI_DEV_HINT = "Tryb przeglądarkowy pokazuje tylko frontend. Aby skanować lokalne foldery i korzystać z SQLite, uruchom `npm run tauri:dev`.";
 
 function App() {
+  const tauriRuntime = isTauriRuntime();
   const [rootPath, setRootPath] = useState("");
   const [filters, setFilters] = useState<QueueFilters>({ mode: "by_lab", status: "all" });
   const [submissions, setSubmissions] = useState<Submission[]>([]);
@@ -40,6 +43,10 @@ function App() {
   const analytics = useMemo(() => summarizeReports(reports), [reports]);
 
   async function refreshQueue(nextFilters = filters) {
+    if (!tauriRuntime) {
+      setMessage(TAURI_DEV_HINT);
+      return;
+    }
     setLoading(true);
     try {
       const queue = await getQueue(nextFilters);
@@ -54,6 +61,7 @@ function App() {
   }
 
   async function refreshReports() {
+    if (!tauriRuntime) return;
     try {
       setReports(await getReports("all"));
     } catch (error) {
@@ -62,6 +70,10 @@ function App() {
   }
 
   async function chooseFolder() {
+    if (!tauriRuntime) {
+      setMessage(TAURI_DEV_HINT);
+      return;
+    }
     const selected = await selectRootFolder();
     if (!selected) return;
     setRootPath(selected);
@@ -69,6 +81,10 @@ function App() {
   }
 
   async function runScan(path = rootPath) {
+    if (!tauriRuntime) {
+      setMessage(TAURI_DEV_HINT);
+      return;
+    }
     if (!path) {
       setMessage("Wybierz folder z pracami.");
       return;
@@ -110,6 +126,10 @@ function App() {
   }
 
   async function handleExport(format: ExportFormat) {
+    if (!tauriRuntime) {
+      setMessage(TAURI_DEV_HINT);
+      return;
+    }
     try {
       const path = await exportReport("all", format);
       setMessage(`Wyeksportowano raport: ${path}`);
@@ -130,15 +150,17 @@ function App() {
         </header>
 
         <section className="toolbar">
-          <button type="button" onClick={chooseFolder}>
+          <button type="button" onClick={chooseFolder} disabled={!tauriRuntime}>
             <FolderOpen size={18} />
             Folder prac
           </button>
-          <button type="button" onClick={() => runScan()} disabled={!rootPath || loading}>
+          <button type="button" onClick={() => runScan()} disabled={!tauriRuntime || !rootPath || loading}>
             <RefreshCw size={18} />
             Skanuj
           </button>
         </section>
+
+        {!tauriRuntime ? <div className="runtime-notice">{TAURI_DEV_HINT}</div> : null}
 
         <label className="field">
           <span>Folder</span>
@@ -246,6 +268,7 @@ function App() {
             {selectedSubmission ? (
               <GradePanel
                 submission={selectedSubmission}
+                tauriRuntime={tauriRuntime}
                 onSaved={async () => {
                   await refreshQueue(filters);
                   await refreshReports();
@@ -380,7 +403,15 @@ function OutputView({ output }: { output: NotebookCellOutput }) {
   return text ? <pre className="output">{text}</pre> : null;
 }
 
-function GradePanel({ submission, onSaved }: { submission: Submission; onSaved: () => Promise<void> }) {
+function GradePanel({
+  submission,
+  tauriRuntime,
+  onSaved,
+}: {
+  submission: Submission;
+  tauriRuntime: boolean;
+  onSaved: () => Promise<void>;
+}) {
   const grade = submission.grade;
   const [rawScore, setRawScore] = useState(grade?.rawScore ?? 0);
   const [lateWeeks, setLateWeeks] = useState(grade?.lateWeeks ?? 0);
@@ -396,6 +427,7 @@ function GradePanel({ submission, onSaved }: { submission: Submission; onSaved: 
   }, [grade, submission.id]);
 
   async function submit() {
+    if (!tauriRuntime) return;
     await saveGrade({ submissionId: submission.id, rawScore, lateWeeks, penaltyPerWeek, comment });
     await onSaved();
   }
@@ -423,7 +455,7 @@ function GradePanel({ submission, onSaved }: { submission: Submission; onSaved: 
         <span>Komentarz</span>
         <textarea value={comment} onChange={(event) => setComment(event.target.value)} rows={5} />
       </label>
-      <button type="button" onClick={submit} disabled={submission.status === "missing_file"}>
+      <button type="button" onClick={submit} disabled={!tauriRuntime || submission.status === "missing_file"}>
         <Save size={18} />
         Zapisz ocenę
       </button>

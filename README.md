@@ -45,6 +45,8 @@ Run the frontend only:
 npm run dev
 ```
 
+This mode is useful only for UI work. Local folder scanning, SQLite, notebook file reads, and exports require Tauri.
+
 Run the desktop app:
 
 ```bash
