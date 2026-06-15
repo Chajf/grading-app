@@ -23,6 +23,9 @@
     "bundle": {
       "active": true,
       "category": "Education",
+      "icon": [
+        "icons/icon.png"
+      ],
       "identifier": "pl.patrykmarek.grading-app",
       "targets": "all"
     },
