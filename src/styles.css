@@ -13,6 +13,7 @@
 
 body {
   margin: 0;
+  overflow: hidden;
 }
 
 button,
@@ -49,7 +50,9 @@ button.active {
 .app-shell {
   display: grid;
   grid-template-columns: 340px minmax(0, 1fr);
-  min-height: 100vh;
+  height: 100vh;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .sidebar {
@@ -57,7 +60,8 @@ button.active {
   border-right: 1px solid #d9e2e5;
   display: flex;
   flex-direction: column;
-  min-height: 100vh;
+  min-height: 0;
+  overflow: hidden;
   padding: 18px;
 }
 
@@ -115,6 +119,7 @@ button.active {
   border-bottom: 1px solid #d9e2e5;
   border-top: 1px solid #d9e2e5;
   display: grid;
+  flex: 0 0 auto;
   gap: 14px;
   margin: 16px -18px 0;
   padding: 16px 18px;
@@ -161,8 +166,11 @@ button.active {
 }
 
 .submission-list {
+  align-content: start;
   display: grid;
+  flex: 1 1 auto;
   gap: 8px;
+  min-height: 0;
   margin-top: 14px;
   overflow: auto;
   padding-right: 4px;
@@ -192,7 +200,12 @@ button.active {
 }
 
 .workspace {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
   min-width: 0;
+  min-height: 0;
+  overflow: hidden;
   padding: 20px;
 }
 
@@ -214,6 +227,7 @@ button.active {
 }
 
 .message {
+  flex: 0 0 auto;
   background: #fff7df;
   border: 1px solid #e6c969;
   border-radius: 6px;
@@ -235,8 +249,11 @@ button.active {
 .content-grid {
   align-items: start;
   display: grid;
+  flex: 1 1 auto;
   gap: 18px;
   grid-template-columns: minmax(0, 1fr) 360px;
+  min-height: 0;
+  overflow: hidden;
 }
 
 .notebook-panel,
@@ -247,7 +264,8 @@ button.active {
 }
 
 .notebook-panel {
-  min-height: calc(100vh - 130px);
+  height: 100%;
+  min-height: 0;
   overflow: auto;
 }
 
@@ -337,6 +355,9 @@ pre {
 .grading-panel {
   display: grid;
   gap: 14px;
+  max-height: 100%;
+  min-height: 0;
+  overflow: auto;
 }
 
 .panel {
@@ -408,13 +429,180 @@ pre {
   color: #60767c;
 }
 
+.app-tabs {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  margin-bottom: 14px;
+}
+
+.app-tab {
+  background: #f7fafb;
+  border-color: #c9d6da;
+  color: #172026;
+  min-height: 34px;
+  padding: 7px 9px;
+}
+
+.app-tab.active {
+  background: #245b63;
+  border-color: #245b63;
+  color: #ffffff;
+}
+
+.sidebar-summary {
+  background: #f7fafb;
+  border: 1px solid #d9e2e5;
+  border-radius: 8px;
+  display: grid;
+  gap: 4px;
+  margin-top: 16px;
+  padding: 14px;
+}
+
+.sidebar-summary strong {
+  font-size: 1.55rem;
+}
+
+.sidebar-summary span {
+  color: #60767c;
+  margin-bottom: 8px;
+}
+
+.overview-workspace {
+  overflow: hidden;
+}
+
+.overview-panel {
+  display: grid;
+  flex: 1 1 auto;
+  gap: 14px;
+  min-height: 0;
+  overflow: auto;
+  padding-right: 4px;
+}
+
+.group-section {
+  background: #ffffff;
+  border: 1px solid #d9e2e5;
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.group-header {
+  align-items: center;
+  border-bottom: 1px solid #d9e2e5;
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(150px, 220px) minmax(0, 1fr);
+  padding: 14px;
+}
+
+.group-title {
+  background: transparent;
+  border-color: transparent;
+  color: #172026;
+  font-size: 1.1rem;
+  font-weight: 800;
+  justify-content: flex-start;
+  padding-left: 0;
+}
+
+.group-title:hover {
+  color: #245b63;
+}
+
+.overview-stats {
+  display: grid;
+  gap: 8px;
+  grid-template-columns: repeat(6, minmax(72px, 1fr));
+  margin: 0;
+}
+
+.overview-stats div {
+  background: #f4f7f8;
+  border-radius: 6px;
+  padding: 8px;
+}
+
+.overview-stats dt {
+  color: #60767c;
+  font-size: 0.75rem;
+}
+
+.overview-stats dd {
+  font-weight: 800;
+  margin: 2px 0 0;
+}
+
+.overview-table {
+  display: grid;
+}
+
+.overview-row {
+  align-items: center;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid #edf2f3;
+  border-radius: 0;
+  color: #172026;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(180px, 1.8fr) repeat(6, minmax(74px, 1fr));
+  justify-content: stretch;
+  min-height: 42px;
+  padding: 8px 14px;
+  text-align: left;
+}
+
+.overview-row-head {
+  background: #f7fafb;
+  color: #60767c;
+  font-size: 0.8rem;
+  font-weight: 800;
+}
+
+.student-row {
+  cursor: pointer;
+}
+
+.student-row:hover {
+  background: #eef5f4;
+}
+
 @media (max-width: 1120px) {
   .app-shell,
   .content-grid {
     grid-template-columns: 1fr;
+    height: auto;
+    overflow: auto;
   }
 
   .sidebar {
+    max-height: none;
     min-height: auto;
+  }
+
+  body {
+    overflow: auto;
+  }
+
+  .workspace {
+    height: auto;
+    overflow: visible;
+  }
+
+  .content-grid,
+  .notebook-panel,
+  .grading-panel,
+  .overview-panel {
+    max-height: none;
+    overflow: visible;
+  }
+
+  .group-header,
+  .overview-stats,
+  .overview-row {
+    grid-template-columns: 1fr;
   }
 }
